@@ -142,13 +142,10 @@
   const check = () => {
     const r = route();
     if (r.kind === 'social') {
-      const previous = new URL(lastSafe).pathname;
-      const enteringHome = location.pathname === '/' && previous !== '/' && !composerPath(previous);
+      // Instagram can open a composer modal while rewriting the URL to '/'.
+      // Only a positively identified Home tap should request a fresh document.
       lastSafe = location.href;
       bounced = false;
-      // Some tabs use pushState without remounting the header. One full Home
-      // load resets both the feed and its chrome. lastSafe already records '/'.
-      if (enteringHome && !location.search) send('home');
       return;
     }
     if (bounced) return;
@@ -161,14 +158,16 @@
   document.addEventListener('click', event => {
     const target = event.target;
     const a = target.closest?.('a[href]');
-    const control = a || target.closest?.('button,[role="button"],[role="tab"]');
+    const control = target.closest?.('a[href],button,[role="button"],[role="tab"]');
     if (control) {
-      const nav = control.closest('nav,[role="navigation"],[role="tablist"],[data-so-tabrow]');
-      const homeIcon = control.matches('[aria-label="Home" i]') || !!control.querySelector('[aria-label="Home" i]');
-      const url = a ? new URL(a.href,location.href) : null;
-      const homeQuery = url && (!url.search || (homeIcon && url.searchParams.get('variant') === 'following'));
-      const rootLink = url && url.origin === location.origin && url.pathname === '/' && homeQuery && !url.hash;
-      if ((rootLink && (nav || homeIcon)) || (!a && nav && homeIcon)) {
+      const label = control.getAttribute('aria-label') || control.querySelector('svg[aria-label],img[alt]')?.getAttribute('aria-label') ||
+        control.querySelector('img[alt]')?.alt || control.querySelector('svg title')?.textContent || control.textContent;
+      const isHome = label?.trim().toLowerCase() === 'home';
+      const url = control === a ? new URL(a.href,location.href) : null;
+      const rootLink = url && url.origin === location.origin && url.pathname === '/' &&
+        (!url.search || url.searchParams.get('variant') === 'following') && !url.hash;
+      const homeButton = !url && control.closest('nav,[role="navigation"],[role="tablist"],[data-so-tabrow]');
+      if (isHome && (rootLink || homeButton)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         send('home');

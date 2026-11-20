@@ -15,3 +15,5 @@ Playback.js is shared by the pinned page video and the single-source fallback. T
 Profile nicknames and the selected UUID are local preferences. Main profile must keep the default WebKit store when updating an older installation. Each other profile’s UUID identifies its persistent web data store. Pass it to every child player and clear only the selected store.
 
 Put translated sponsored, suggestion and author Follow labels in Rules.json. Verify an ad beside a normal post containing the same word in a caption. Test virtualized rows and a second mutation after a card has been hidden.
+
+Home and Create can share the same link destination. Require a Home label on the actual interactive control before intercepting a tap. Preserve page state on history-only transitions to the root URL. A composer may already be open in the same document.

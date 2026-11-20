@@ -215,13 +215,33 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         try await settle()
         XCTAssertEqual(messages.compactMap{$0["action"]},Array(repeating:"home",count:8))
     }
-    func testHistoryOnlyHomeTransitionRequestsOneFreshPage() async throws {
+    func testHeaderPlusCanOpenComposerAtHomeURL() async throws {
+        try await fixture("""
+            <nav><a id="create" href="/"><svg aria-label="New post"></svg></a></nav>
+            <main></main>
+            """,path:"/accounts/activity/")
+        _ = try await js("""
+            create.addEventListener('click', e => {
+              e.preventDefault();
+              history.pushState({}, '', '/');
+              document.querySelector('main').innerHTML='<section role="dialog" aria-label="Create new post"><input type="file"></section>';
+            });
+            create.querySelector('svg').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+            true
+            """)
+        try await settle()
+        let open = try await js("location.pathname==='/' && !!document.querySelector('input[type=file]')")
+        XCTAssertEqual(open as? Bool,true)
+        XCTAssertFalse(messages.contains{$0["action"] == "home"})
+    }
+
+    func testHistoryOnlyHomeTransitionPreservesPageState() async throws {
         try await fixture("<header>Notifications</header>",path:"/accounts/activity/")
         _ = try await js("history.pushState({},'', '/');dispatchEvent(new PopStateEvent('popstate'));true")
         try await settle()
         _ = try await js("document.body.append(document.createElement('div'));true")
         try await settle()
-        XCTAssertEqual(messages.compactMap{$0["action"]},["home"])
+        XCTAssertTrue(messages.isEmpty)
     }
 
     func testAdsFollowButtonsAndCaption() async throws {

@@ -49,3 +49,9 @@ The Mac renewal launcher detected the paired physical iPhone, signed the Release
 The owner reported a crash when adding a post or story. The previous project omitted privacy purpose strings for camera, microphone and photo selection. The release bundle now contains all three. A device query scoped to Distragram returned zero crash reports, so the observed crash could not be attributed conclusively. A WebKit fixture verified that a composer with a video preview, file input and editing canvas stays interactive under Reel filtering. All 18 checked-in tests passed on the iPhone 17 simulator. The renewal launcher installed and launched version 3.0.0 build 5 on the physical phone. Camera recording, Instagram’s account-specific editor and publication to Instagram require manual acceptance. No media was published by the tests.
 
 A separate simulator UI test opened the real iOS Photo Library from a WebKit file input, selected a generated image, confirmed Done, read the returned file and decoded and drew it into a local editing canvas. The test passed. This covered the picker-to-editor handoff without an Instagram account.
+
+## Version 3.0.1 · build 6
+
+A synthetic header Create link pointing at / reproduced the reported refresh with the build 5 filter: the page’s click handler never opened its file input and Distragram requested Home. Build 6 requires a positively identified Home control and leaves history-only root transitions to Instagram. The same regression then passed. All 19 checked-in tests passed on the iPhone 17 simulator, including explicit Home taps across tabs. The paired iPhone received the signed in-place update. The particular signed-in Instagram layout still requires owner confirmation.
+
+An additional simulator UI run tapped the top-right plus in a local reproduction, opened Photo Library, selected a generated photo, confirmed Done, and verified the image was decoded into an editing canvas. No post or story was shared.
