@@ -4,15 +4,25 @@ Distragram is a personal iPhone client for Instagram Web. It keeps Instagram’s
 
 Open **Distragram.xcodeproj** in Xcode. Choose the Distragram scheme and your iPhone. See [installation and weekly renewal](INSTALLATION.md). Requires iOS 17 or later. No package installation, backend, database or developer subscription is required.
 
-## Using the app
+## Weekly renewal on your Mac
 
-- Log in directly on Instagram. Use Instagram’s account settings to sign out server-side. To erase the local session for every account, choose **side menu → Clear login and site data**.
-- Tap the chevron on the right for Search profiles, Back, Messages, Home and Reload. Type part of a name in Instagram’s search field. Instagram supplies the matches, including accounts you do not follow. Distragram shows profile links and hides discovery tiles. Instagram supplies the other social controls and determines availability for each account.
-- An identifiable Reel link opens a sheet. Tap Play, then Close to return. Distragram looks for one matching item in Instagram’s authenticated page and presents one video with WebKit playback controls. It never queries a private API. In a chat viewer without a permalink, Distragram can pin the single video centered on screen, including a stream tied to that page. Close returns to the originating page. Closing an inline viewer reloads it and may reset its scroll position. Ambiguous viewers can still produce an unavailable state.
-- Reel collections and Explore discovery routes are blocked. The account-search route is allowed. The home shortcut requests Instagram’s Following variant. Recognized recommendation labels are hidden. Website changes, unlabeled overlays and experimental feed layouts can escape detection.
+Connect and unlock the paired iPhone. In Finder, double-click **Renew Distragram.command** in this project folder. It uses Xcode and your existing Personal Team to build, sign, install over the current app and launch it. Keep the project together. Make a Finder alias if you want the launcher on your desktop. With the same team and bundle identifier, existing logins normally survive renewal. Instagram may separately ask you to sign in. [Installation and first-time setup](INSTALLATION.md)
+
+## Using version 3.0
+
+- Tap the edge chevron for Back, Home, Messages, Search profiles and Switch profile. Drag it across the screen to dock on either edge or up and down to change height. Its position survives relaunch.
+- Choose **Switch profile → Add and sign in**. Give the profile a local nickname and sign in on Instagram’s own page. Each profile gets its own persistent WebKit store. Main profile keeps the original installation’s login. Clear this profile’s site data erases only that profile’s local sessions.
+- Type part of a name in Search profiles. Instagram supplies matches from followed and public accounts. Distragram filters out discovery tiles.
+- Open a shared Reel and tap the video to show or hide its controls. Use Play/Pause, Mute/Unmute, the 10-second skip buttons, or the bottom timeline to move within the video. The timeline becomes available when Instagram supplies a seekable range. The top-center × dismisses playback. Inline viewers may reload their originating page when closed.
+- Reels start with sound enabled where media and device settings allow. Raising the actual iOS output volume unmutes the selected Reel. At maximum volume the hardware button cannot increase the level further; the on-screen Unmute button remains available.
+- Home opens Instagram’s main page and resets the header when returning from another tab. For the Following feed, choose **edge menu → Following feed**. Recognized sponsored labels are hidden on feed and profile articles. Suggested labels and author-row Follow buttons identify non-followed home-feed posts. Captions remain visible. Instagram can serve unlabeled or differently structured posts, so complete ad removal cannot be guaranteed.
+
+## Create a post or story
+
+Use Instagram’s **+** or **Your story**, choose the post or story format that Instagram offers, and select media from Photo Library, Files or Camera. Allow camera or microphone access when you choose to record. Continue through Instagram’s own preview, available editing controls and Share step. Your account and the mobile web composer determine which tools appear. Native-only effects, music, templates and sticker catalogs are not implemented by Distragram.
 
 ## Current limits
 
-This is a development build. Authenticated DM playback, stories and private-account behavior need physical-device acceptance. Instagram may serve only streaming blobs or omit media metadata. The single-video sheet has playback and close controls. Reel likes, comments and shares depend on controls available in the originating feed or profile. Search availability and ranking depend on Instagram’s mobile web interface. The app has no push service. File choice depends on Instagram Web and the system picker. Calls, camera capture, third-party login flows and arbitrary embedded frames have limited support.
+This is a development build. Authenticated DM playback, stories and private-account behavior need physical-device acceptance. Instagram may serve only streaming blobs or omit media metadata. The single-video sheet has playback and close controls. Reel likes, comments and shares depend on controls available in the originating feed or profile. Search availability and ranking depend on Instagram’s mobile web interface. The app has no push service. File choice depends on Instagram Web and the system picker. Camera capture requires physical-device testing. Calls, third-party login flows and embedded frames have limited support.
 
 Read [research](RESEARCH.md), the [security audit](SECURITY_AUDIT.md), the [test report](TEST_REPORT.md) and [maintenance guide](MAINTENANCE.md). Distragram is independent of Instagram and Meta. The MIT license covers this repository’s code and icon. Instagram’s website and user content belong to their respective owners.

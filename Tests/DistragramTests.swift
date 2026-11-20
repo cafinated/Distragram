@@ -34,9 +34,11 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
     private func fixture(_ html: String, path: String = "/", code: String? = nil) async throws {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, contentWorld: .defaultClient, name: "focus")
         let encoded = try JSONEncoder().encode(code)
-        let source = "(() => {const rules = \(try resource("Rules","json"));const selectedCode = \(String(decoding:encoded,as:UTF8.self));\n\(try resource("Filter","js"))\n})();"
+        let source = "(() => {const rules = \(try resource("Rules","json"));const selectedCode = \(String(decoding:encoded,as:UTF8.self));\n\(try resource("Playback","js"))\n\(try resource("Filter","js"))\n})();"
         config.userContentController.addUserScript(.init(source: source,injectionTime:.atDocumentStart,forMainFrameOnly:true,in:.defaultClient))
         view = WKWebView(frame:CGRect(x:0,y:0,width:390,height:844),configuration:config)
         // Rendering callbacks need an on-screen view, just like the production web surface.
@@ -112,8 +114,34 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         _ = try await js("const v=document.querySelector('video');v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob('"+clip+"'),c=>c.charCodeAt(0))],{type:'video/mp4'}));v.load();true")
         try await settle()
         XCTAssertEqual(messages.last?["action"],"inline")
-        _ = try await js("window.fixtureEnded=false;v.play().then(()=>{},()=>{});true")
-        try await Task.sleep(for:.seconds(2))
+        func command(_ name: String, _ value: Double = 0) async throws {
+            let _: Any? = try await view.callAsyncJavaScript("await globalThis.reelCommand(name,value);return true",
+                arguments:["name":name,"value":value],in:nil,in:.defaultClient)
+        }
+        try await command("unmute")
+        try await command("toggle")
+        for _ in 0..<20 {
+            if try await js("v.currentTime>0") as? Bool == true { break }
+            try await settle()
+        }
+        let playing = try await js("!v.muted && !v.paused && v.currentTime>0")
+        XCTAssertEqual(playing as? Bool,true)
+        try await command("mute")
+        let muted = try await js("v.muted")
+        XCTAssertEqual(muted as? Bool,true)
+        try await command("toggle")
+        let paused = try await js("v.paused")
+        XCTAssertEqual(paused as? Bool,true)
+        for (name,value,expected) in [("seek",2.0,2.0),("skip",10,12),("skip",-10,2),("seek",8,8),("seek",3,3)] {
+            try await command(name,value)
+            try await settle()
+            let time = try await js("v.currentTime")
+            XCTAssertEqual(try XCTUnwrap(time as? Double),expected,accuracy:0.15)
+        }
+        try await command("unmute")
+        try await command("seek",13.5)
+        try await command("toggle")
+        try await Task.sleep(for:.seconds(1))
         let stopped = try await js("v.ended && v.matches(':popover-open') && document.querySelectorAll('video')[1].paused")
         XCTAssertEqual(stopped as? Bool,true)
         let swipe = try await js("v.dispatchEvent(new Event('touchmove',{bubbles:true,cancelable:true}))")
@@ -122,6 +150,128 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         try await settle()
         XCTAssertEqual(messages.last?["action"],"changed")
     }
+    func testNativeTransportWithAudio() async throws {
+        let browser = Browser()
+        let web = try XCTUnwrap(browser.web)
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
+        web.frame = window.bounds
+        window.addSubview(web)
+        defer { web.removeFromSuperview(); browser.dispose() }
+        let clip = try Data(contentsOf:XCTUnwrap(Bundle(for:Self.self).url(forResource:"fixture",withExtension:"mp4"))).base64EncodedString()
+        web.loadHTMLString("""
+            <meta name="viewport" content="width=device-width"><div role="dialog" aria-label="Reels">
+            <video muted playsinline style="width:100vw;height:100vh"></video></div>
+            <script>const v=document.querySelector('video');v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob('\(clip)'), c=>c.charCodeAt(0))],{type:'video/mp4'}));v.load();</script>
+            """, baseURL:URL(string:origin+"/direct/t/fixture/"))
+        for _ in 0..<25 {
+            if browser.transport?.end ?? 0 > 12 { break }
+            try await settle()
+        }
+        XCTAssertTrue(browser.inlineReel)
+        XCTAssertGreaterThan(try XCTUnwrap(browser.transport?.end),12)
+        browser.activateTransport()
+        browser.command("toggle")
+        for _ in 0..<25 {
+            if browser.transport?.time ?? 0 > 0.2 { break }
+            try await settle()
+        }
+        XCTAssertEqual(browser.transport?.muted,false)
+        XCTAssertEqual(browser.transport?.paused,false)
+        XCTAssertGreaterThan(try XCTUnwrap(browser.transport?.time),0.2)
+        // Measure the decoded tone in the simulator's Web Audio output graph.
+        let _: Any? = try await web.callAsyncJavaScript("""
+            window.ctx=new AudioContext();window.meter=ctx.createAnalyser();
+            window.source=ctx.createMediaElementSource(v);source.connect(meter);meter.connect(ctx.destination);
+            await ctx.resume();return true;
+            """,arguments:[:],in:nil,in:.page)
+        var peak = 0.0
+        for _ in 0..<15 {
+            try await settle()
+            let result = try await web.evaluateJavaScript("(()=>{const data=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(data);return Math.max(...data)})()")
+            peak = max(peak,result as? Double ?? 0)
+            if peak > 0.005 { break }
+        }
+        XCTAssertGreaterThan(peak,0.005,"Expected non-silent decoded audio")
+        browser.command("toggle"); browser.command("mute")
+        try await settle()
+        XCTAssertEqual(browser.transport?.paused,true)
+        XCTAssertEqual(browser.transport?.muted,true)
+        browser.command("seek",9)
+        try await settle()
+        XCTAssertEqual(try XCTUnwrap(browser.transport?.time),9,accuracy:0.15)
+        browser.command("seek",2)
+        try await settle()
+        XCTAssertEqual(try XCTUnwrap(browser.transport?.time),2,accuracy:0.15)
+    }
+
+    func testHomeTabClearsSecondaryPageContext() async throws {
+        XCTAssertEqual(Browser.home.absoluteString,"https://www.instagram.com/")
+        XCTAssertEqual(Browser.following.query,"variant=following")
+        try await fixture("<nav><a id='home' href='/' aria-label='Home'>Home</a><button id='icon' aria-label='Home'></button></nav>",path:"/accounts/activity/")
+        for path in ["/accounts/activity/","/notifications/","/direct/inbox/","/explore/search/","/friend/","/?variant=following"] {
+            _ = try await js("history.replaceState({},'', '\(path)');home.click();true")
+        }
+        _ = try await js("icon.click();home.href='/?variant=following';home.click();true")
+        try await settle()
+        XCTAssertEqual(messages.compactMap{$0["action"]},Array(repeating:"home",count:8))
+    }
+    func testHistoryOnlyHomeTransitionRequestsOneFreshPage() async throws {
+        try await fixture("<header>Notifications</header>",path:"/accounts/activity/")
+        _ = try await js("history.pushState({},'', '/');dispatchEvent(new PopStateEvent('popstate'));true")
+        try await settle()
+        _ = try await js("document.body.append(document.createElement('div'));true")
+        try await settle()
+        XCTAssertEqual(messages.compactMap{$0["action"]},["home"])
+    }
+
+    func testAdsFollowButtonsAndCaption() async throws {
+        try await fixture("""
+          <article id='a'><header><span>Spon<span>sored</span></span></header></article>
+          <div role='article' id='s'><header><button><span>Follow</span></button></header></div>
+          <article id='friend'><p><span>Sponsored</span></p><button>Like</button></article>
+          <article id='geo'><div><span>Ad</span></div><video style='width:260px'></video></article>
+          """)
+        _ = try await js("document.body.append(document.createElement('div'));true")
+        try await settle()
+        let hidden = try await js("Array.from(document.querySelectorAll('[data-so-hidden]'), el=>el.id)")
+        XCTAssertEqual(hidden as? [String],["a","s","geo"])
+    }
+
+    func testProfileStoresAndRestore() throws {
+        let suite = UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { prefs.removePersistentDomain(forName:suite) }
+        let profiles = Profiles(defaults:prefs)
+        XCTAssertNil(profiles.browser.store.identifier)
+        profiles.add("Work")
+        let work = profiles.selected
+        XCTAssertEqual(profiles.browser.web?.configuration.websiteDataStore.identifier,work.id)
+        profiles.add("Art")
+        XCTAssertNotEqual(profiles.selected.id,work.id)
+        profiles.select(work)
+        let restored = Profiles(defaults:prefs)
+        XCTAssertEqual(restored.selected,work)
+        XCTAssertEqual(restored.items.count,3)
+        restored.select(.original)
+        XCTAssertNil(restored.browser.web?.configuration.websiteDataStore.identifier)
+    }
+
+    func testComposerPreviewSurvivesReelFiltering() async throws {
+        try await fixture("<div role='dialog' aria-label='Create new post' id='editor' style='scroll-snap-type:y mandatory'><input id='file' type='file' accept='image/*,video/*' multiple><video style='width:100vw;height:100vh'></video><button>Edit</button></div>",path:"/")
+        let editable = try await js("!editor.inert && !editor.hasAttribute('data-so-hidden') && !editor.hasAttribute('data-so-waiting') && file.multiple")
+        XCTAssertEqual(editable as? Bool,true)
+        _ = try await js("history.pushState({},'', '/create/story/');editor.removeAttribute('aria-label');file.remove();editor.append(document.createElement('canvas'));true")
+        try await settle()
+        let untouched = try await js("!editor.inert && !editor.hasAttribute('data-so-waiting')")
+        XCTAssertEqual(untouched as? Bool,true)
+        XCTAssertTrue(messages.isEmpty)
+    }
+    func testCaptureUsageDescriptionsAreBundled() {
+        for key in ["NSCameraUsageDescription","NSMicrophoneUsageDescription","NSPhotoLibraryUsageDescription"] {
+            XCTAssertFalse((Bundle.main.object(forInfoDictionaryKey:key) as? String ?? "").isEmpty,key)
+        }
+    }
+
     func testOrdinaryChatVideoStaysVisible() async throws {
         try await fixture("<div role='dialog' id='chat'><video></video><p>Video attachment</p></div>",path:"/direct/t/fixture/")
         let visible = try await js("!chat.hasAttribute('data-so-hidden')")

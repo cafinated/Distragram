@@ -61,6 +61,7 @@
     video.playsInline = true;
     document.querySelectorAll('video,audio').forEach(v => { if (v !== video) v.pause(); });
     send('inline');
+    globalThis.bindReelTransport(video, () => { verifyLock(); return !interrupted && video === lockedVideo; });
     return true;
   }
   for (const type of ['touchmove','wheel','keydown']) {
@@ -73,6 +74,7 @@
   for (const type of ['click','touchstart','touchend','pointerup','pointerdown','ended']) {
     window.addEventListener(type,e => {
       if (!lockedVideo) return;
+      if (type === 'ended' && e.target === lockedVideo) globalThis.reportReelTransport?.();
       e.stopImmediatePropagation();
       if (e.target !== lockedVideo) e.preventDefault();
     },true);
@@ -128,12 +130,27 @@
     return;
   }
 
+  const composerPath = path => /^\/(?:create|stories\/(?:create|camera)|camera)(?:\/|$)/i.test(path);
+  const composerDialog = el => {
+    const modal = el.closest('[role="dialog"],[aria-modal="true"]') || el;
+    return !!modal.querySelector('input[type="file"]') ||
+      /^(?:create (?:new |a )?(?:post|story|reel)|edit (?:photo|video|post|story)|crop|add to (?:your )?story)$/i.test(modal.getAttribute('aria-label') || '');
+  };
   const route = () => classify(location);
   let lastSafe = route().kind === 'social' ? location.href : 'https://www.instagram.com/';
   let bounced = false;
   const check = () => {
     const r = route();
-    if (r.kind === 'social') { lastSafe = location.href; bounced = false; return; }
+    if (r.kind === 'social') {
+      const previous = new URL(lastSafe).pathname;
+      const enteringHome = location.pathname === '/' && previous !== '/' && !composerPath(previous);
+      lastSafe = location.href;
+      bounced = false;
+      // Some tabs use pushState without remounting the header. One full Home
+      // load resets both the feed and its chrome. lastSafe already records '/'.
+      if (enteringHome && !location.search) send('home');
+      return;
+    }
     if (bounced) return;
     bounced = true;
     document.documentElement?.setAttribute('data-so-covered','');
@@ -142,7 +159,22 @@
     location.replace(lastSafe);
   };
   document.addEventListener('click', event => {
-    const a = event.target.closest?.('a[href]');
+    const target = event.target;
+    const a = target.closest?.('a[href]');
+    const control = a || target.closest?.('button,[role="button"],[role="tab"]');
+    if (control) {
+      const nav = control.closest('nav,[role="navigation"],[role="tablist"],[data-so-tabrow]');
+      const homeIcon = control.matches('[aria-label="Home" i]') || !!control.querySelector('[aria-label="Home" i]');
+      const url = a ? new URL(a.href,location.href) : null;
+      const homeQuery = url && (!url.search || (homeIcon && url.searchParams.get('variant') === 'following'));
+      const rootLink = url && url.origin === location.origin && url.pathname === '/' && homeQuery && !url.hash;
+      if ((rootLink && (nav || homeIcon)) || (!a && nav && homeIcon)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        send('home');
+        return;
+      }
+    }
     if (!a) return;
     const r = fromLink(a);
     if (r.kind === 'social') return;
@@ -196,6 +228,35 @@
   document.addEventListener('input', () => { if (isSearch()) updateSearch(); },true);
   const waiting = new WeakMap();
   let pending = false;
+  const normalizeLabel = text => text.replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+  const labels = values => new Set(values.map(normalizeLabel));
+  const ads = labels(rules.sponsored), recommendations = labels(rules.suggestions), follow = labels(rules.followActions);
+  const matchedHeader = new WeakMap();
+  function unwantedPost(post, home) {
+    // Prefer semantic headers. Some Instagram variants render the author row as
+    // nested divs. For those require the label to sit above the post's main media.
+    let mediaTop;
+    const previous = matchedHeader.get(post);
+    for (const el of post.querySelectorAll('header,span,button,[role="button"],[aria-label]')) {
+      const aria = el.getAttribute('aria-label');
+      if (!aria && el.childElementCount > 4) continue;
+      const text = normalizeLabel(aria || el.textContent);
+      if (!ads.has(text) && !recommendations.has(text) && !follow.has(text)) continue;
+      if (mediaTop === undefined) {
+        const media = [...post.querySelectorAll('video,img')].find(el => el.getBoundingClientRect().width > 160);
+        mediaTop = media?.getBoundingClientRect().top ?? -Infinity;
+      }
+      const rect = el.getBoundingClientRect();
+      const held = post.hasAttribute('data-so-hidden') && previous?.el === el && previous.text === text;
+      const inHeader = held || !!el.closest('header') || (mediaTop !== undefined && rect.height > 0 && rect.bottom <= mediaTop + 2);
+      if (!inHeader && el !== post) continue;
+      if (ads.has(text) || (home && (recommendations.has(text) || (follow.has(text) && el.closest('button,[role="button"]'))))) {
+        matchedHeader.set(post,{el,text});
+        return true;
+      }
+    }
+    return ads.has(normalizeLabel(post.getAttribute('aria-label') || ''));
+  }
   function refresh() {
     pending = false;
     check();
@@ -204,12 +265,12 @@
     updateSearch();
     alignTabs();
     const home = location.pathname === '/';
-    for (const article of document.querySelectorAll('article')) {
-      // An exact recommendation label in a header. Captions and message text are never inspected.
-      const hidden = home && [...article.querySelectorAll('header span,header [aria-label]')].some(n =>
-        rules.suggestions.includes(n.getAttribute('aria-label') || (n.childElementCount ? '' : n.textContent.trim())));
-      article.toggleAttribute('data-so-hidden', hidden);
+    const profile = profilePath.test(location.pathname) && !reserved.has(location.pathname.split('/')[1]?.toLowerCase());
+    for (const article of document.querySelectorAll('article,[role="article"]')) {
+      const hidden = (home || profile) && unwantedPost(article,home);
+      article.toggleAttribute('data-so-hidden',hidden);
     }
+    if (composerPath(location.pathname)) return;
     // A Reel can open as a dialog without changing the DM URL. Conceal recognizable
     // Reel viewers and let the user open the indexed item in the separate player.
     const dialogs = new Set(document.querySelectorAll('[role="dialog"],[aria-modal="true"]'));
@@ -228,6 +289,7 @@
       }
     }
     for (const dialog of dialogs) {
+      if (composerDialog(dialog)) continue;
       const reelLabel = /^(reel|reels|reel viewer|suggested reels)$/i.test(dialog.getAttribute('aria-label') || '');
       const links = [...dialog.querySelectorAll('a[href]')].map(fromLink).filter(r => r.kind === 'reel');
       const viewer = !!dialog.querySelector('video') && (reelLabel ||

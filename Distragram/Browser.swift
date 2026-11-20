@@ -1,9 +1,16 @@
 import SwiftUI
 import WebKit
+import AVFAudio
+
+struct Transport {
+    var paused = true, muted = false
+    var time = 0.0, duration = 0.0, start = 0.0, end = 0.0
+}
 
 @MainActor
-final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
-    static let home = URL(string: "https://www.instagram.com/?variant=following")!
+final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    static let home = URL(string: "https://www.instagram.com/")!
+    static let following = URL(string: "https://www.instagram.com/?variant=following")!
     @Published private(set) var web: WKWebView?
     @Published private(set) var player: WKWebView?
     @Published var reel: Browser?
@@ -14,6 +21,37 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     @Published var failure: String?
     @Published var ready = false
     @Published var loading = true
+    @Published private(set) var transport: Transport?
+    private var volumeObservation: NSKeyValueObservation?
+    private var playbackScript = ""
+
+    func command(_ name: String, _ value: Double = 0) {
+        (player ?? web)?.callAsyncJavaScript("await globalThis.reelCommand?.(name,value);return true", arguments: ["name":name,"value":value], in:nil, in:.defaultClient) { [weak self] result in
+            if case .failure = result, name == "toggle" {
+                self?.notice = "Playback couldn’t start. Try the play button again."
+            }
+        }
+    }
+
+    func activateTransport() {
+        guard volumeObservation == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
+        volumeObservation = session.observe(\.outputVolume, options: [.old,.new]) { [weak self] _, change in
+            guard let old = change.oldValue, let new = change.newValue, new > old else { return }
+            Task { @MainActor in self?.command("unmute") }
+        }
+        command("unmute")
+    }
+
+    func stopTransport() {
+        let active = volumeObservation != nil
+        volumeObservation = nil
+        transport = nil
+        if active { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+
     let code: String?
     private var rules: Rules?
     private var restoreAfterOverlay = false
@@ -21,25 +59,31 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     private var deadline: Task<Void, Never>?
     private var retryURL: URL
 
-    init(code: String? = nil) {
+    let store: WKWebsiteDataStore
+
+    init(code: String? = nil, store: WKWebsiteDataStore? = nil) {
+        self.store = store ?? .default()
         self.code = code
         retryURL = code.map { URL(string: "https://www.instagram.com/reel/")!.appendingPathComponent($0) } ?? Self.home
         super.init()
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { start() }
+        start(navigate: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil)
     }
 
-    private func start() {
+    private func start(navigate: Bool = true) {
         do {
             guard let configFile = Bundle.main.url(forResource: "Rules", withExtension: "json"),
+                  let transportFile = Bundle.main.url(forResource: "Playback", withExtension: "js"),
                   let scriptFile = Bundle.main.url(forResource: "Filter", withExtension: "js") else {
                 throw CocoaError(.fileNoSuchFile)
             }
             let data = try Data(contentsOf: configFile)
             rules = try JSONDecoder().decode(Rules.self, from: data)
-            let script = try String(contentsOf: scriptFile, encoding: .utf8)
+            playbackScript = try String(contentsOf: transportFile, encoding: .utf8)
+            let script = try playbackScript + "\n" + String(contentsOf: scriptFile, encoding: .utf8)
             let selection = try JSONEncoder().encode(code)
             let source = "(() => {const rules = \(String(decoding: data, as: UTF8.self)); const selectedCode = \(String(decoding: selection, as: UTF8.self));\n\(script)\n})();"
             let config = WKWebViewConfiguration()
+            config.websiteDataStore = store
             config.allowsInlineMediaPlayback = true
             config.mediaTypesRequiringUserActionForPlayback = code == nil ? .audio : .all
             config.allowsPictureInPictureMediaPlayback = code == nil
@@ -47,18 +91,20 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
             config.userContentController.add(WeakHandler(self), contentWorld: .defaultClient, name: "focus")
             let view = WKWebView(frame: .zero, configuration: config)
             view.navigationDelegate = self
+            view.uiDelegate = self
             view.allowsLinkPreview = false
             view.allowsBackForwardNavigationGestures = code == nil
             web = view
             observation = view.observe(\.url, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in self?.checkLocation() }
             }
-            retry()
+            if navigate { retry() }
         } catch { failure = "The bundled filters could not be loaded. Rebuild Distragram."; loading = false }
     }
 
     func retry() {
         guard let web else { return }
+        stopTransport()
         player?.pauseAllMediaPlayback()
         player = nil
         failure = nil
@@ -89,7 +135,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     private func openReel(_ id: String) {
         guard code == nil, reel == nil, id.utf8.count <= 128,
               id.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return }
-        reel = Browser(code: id)
+        reel = Browser(code: id, store: store)
     }
 
     func closeReel() {
@@ -102,6 +148,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     }
 
     private func unavailable() {
+        stopTransport()
         deadline?.cancel()
         ready = false
         loading = false
@@ -112,19 +159,20 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
 
     func dispose() {
         deadline?.cancel()
+        stopTransport()
         player?.pauseAllMediaPlayback()
         player = nil
         observation = nil
         web?.stopLoading()
         web?.pauseAllMediaPlayback()
         web?.navigationDelegate = nil
+        web?.uiDelegate = nil
         web = nil
     }
 
     func clearSession() async {
         closeReel()
         dispose()
-        let store = WKWebsiteDataStore.default()
         await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         retryURL = Self.home
         failure = nil
@@ -134,6 +182,15 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if let body = message.body as? [String:Any], body["action"] as? String == "transport",
+           message.frameInfo.isMainFrame, let sender = message.webView,
+           (sender === player || (sender === web && (inlineReel || (code != nil && ready)) && rules?.hosts.contains(message.frameInfo.securityOrigin.host) == true)),
+           let paused = body["paused"] as? Bool, let muted = body["muted"] as? Bool,
+           let time = body["time"] as? Double, let duration = body["duration"] as? Double,
+           let start = body["start"] as? Double, let end = body["end"] as? Double {
+            transport = Transport(paused:paused, muted:muted, time:time, duration:duration, start:start, end:end)
+            return
+        }
         if let player, message.webView === player, message.frameInfo.isMainFrame,
            let payload = message.body as? [String:String] {
             if payload["action"] == "loaded", failure == nil { ready = true; loading = false; deadline?.cancel() }
@@ -148,6 +205,9 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
         case (nil, "open"): if let id = payload["code"] { openReel(id) }
         case (nil, "overlayOpen"):
             if let id = payload["code"] { restoreAfterOverlay = true; openReel(id) }
+        case (nil, "home"):
+            if web?.url == Self.home { web?.reload() }
+            else { go(Self.home) }
         case (nil, "search"): searchAccounts()
         case (nil, "inline"): inlineReel = true
         case (.some, "inline"):
@@ -173,6 +233,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     // page, event handlers, related links and overlays cannot run in this view.
     private func showPlayer(_ url: URL, page: URL) {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = store
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.mediaTypesRequiringUserActionForPlayback = .all
@@ -182,9 +243,10 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
         const signal = action => window.webkit.messageHandlers.focus.postMessage({action});
         v.addEventListener('error', () => signal('failed'));
         v.addEventListener('loadedmetadata', () => signal('loaded'));
+        globalThis.bindReelTransport(v, () => v.isConnected);
         if (v.error) signal('failed'); else if (v.readyState >= 1) signal('loaded');
         """
-        config.userContentController.addUserScript(WKUserScript(source: events, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        config.userContentController.addUserScript(WKUserScript(source: playbackScript + "\n" + events, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         let isolated = WKWebView(frame: .zero, configuration: config)
         isolated.allowsLinkPreview = false
         let src = url.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
@@ -199,6 +261,16 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
         web?.stopLoading()
         web?.pauseAllMediaPlayback()
         isolated.loadHTMLString(html, baseURL: page)
+    }
+
+    // Leave file input presentation to WebKit. iOS then offers the sources and
+    // multi-selection supported by the page without copying media into app storage.
+    func webView(_ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let instagramPage = view === web && code == nil && !inlineReel && frame.isMainFrame &&
+            origin.protocol == "https" && rules?.hosts.contains(origin.host.lowercased()) == true
+        decisionHandler(instagramPage ? .prompt : .deny)
     }
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -238,6 +310,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     }
 
     func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        stopTransport()
         inlineReel = false
         loading = true
         failure = nil

@@ -1,8 +1,60 @@
 {
-  "hosts": ["www.instagram.com", "instagram.com", "m.instagram.com"],
-  "authHosts": ["accountscenter.instagram.com", "accountscenter.facebook.com"],
-  "reelWords": ["reel", "reels"],
-  "collections": ["audio", "tags", "trending", "remix", "create", "explore", "feed", "suggested"],
-  "suggestions": ["Suggested for you", "Suggested posts", "Suggested reels", "Suggestions pour vous", "Publications suggérées"],
-  "mediaDomains": ["instagram.com", "cdninstagram.com", "fbcdn.net"]
+  "hosts": [
+    "www.instagram.com",
+    "instagram.com",
+    "m.instagram.com"
+  ],
+  "authHosts": [
+    "accountscenter.instagram.com",
+    "accountscenter.facebook.com"
+  ],
+  "reelWords": [
+    "reel",
+    "reels"
+  ],
+  "collections": [
+    "audio",
+    "tags",
+    "trending",
+    "remix",
+    "create",
+    "explore",
+    "feed",
+    "suggested"
+  ],
+  "suggestions": [
+    "Suggested for you",
+    "Suggested posts",
+    "Suggested reels",
+    "Suggestions pour vous",
+    "Publications suggérées"
+  ],
+  "mediaDomains": [
+    "instagram.com",
+    "cdninstagram.com",
+    "fbcdn.net"
+  ],
+  "sponsored": [
+    "Sponsored",
+    "Sponsored post",
+    "Ad",
+    "Advertisement",
+    "Sponsorisé",
+    "Publicité",
+    "Patrocinado",
+    "Publicidad",
+    "Gesponsert",
+    "Werbeanzeige",
+    "Sponsorizzato",
+    "प्रायोजित"
+  ],
+  "followActions": [
+    "Follow",
+    "Follow back",
+    "Suivre",
+    "Seguir",
+    "Folgen",
+    "Segui",
+    "फ़ॉलो करें"
+  ]
 }
