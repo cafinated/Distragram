@@ -1,0 +1,2 @@
+// Optional, machine-local Personal Team selection.
+#include? "LocalSigning.xcconfig"
