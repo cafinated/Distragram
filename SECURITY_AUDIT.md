@@ -30,3 +30,9 @@ Instagram sees and may track ordinary web activity. WebKit caches site data. No 
 2. Inspect Distragram’s App Network Activity and Website Network Activity. Compare domains per operation. Start with an empty session and use a dedicated test account if available. Reports may aggregate domains and omit request-level detail.
 3. On a test device inspect CPU/memory with Instruments; inspect source for logging, new URL endpoints, package declarations, signing entitlements and project build phases. Do not export chat bodies, signed URLs, cookies, screenshots or login traces into issues.
 4. Use More → Clear login and site data, terminate and relaunch. Confirm Instagram asks for login. Logout on Instagram first if server-side session revocation is desired.
+
+## Version 0.2 playback and search
+
+A visible video in an identified Reel viewer can now stay inside its original authenticated Instagram document. Distragram requires one video crossing the viewport center and promotes that element into a manual WebKit popover. This path supports page-bound media without passing its URL to native code. While pinned, the filter blocks navigation gestures, pauses other media and detects element removal or source replacement. Geometry and markup remain assumptions. The isolated document described above remains a fallback for verified HTTPS metadata. Instagram still owns the underlying media pipeline.
+
+The exact /explore/search/ route now loads Instagram’s signed-in search. Instagram receives the query through its own field. The local filter checks whether that field is populated and reveals matching profile links. No private search API or new network destination is used.

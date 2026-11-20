@@ -29,3 +29,7 @@ The Following route, exact suggestion headers and dialog recognition depend on I
 ## Executed results
 
 All 9 XCTest cases passed on the iPhone 17 simulator running iOS 27.2, with zero failures in 12.6 seconds. The signed Release build installed successfully on the physical iPhone 17 after Developer Mode was enabled. The first remote launch was denied by iOS pending developer trust. The owner confirmed the app icon is present. Authenticated playback and first interactive use await owner feedback.
+
+## Version 0.2 regression results
+
+All 11 XCTest cases passed on the iPhone 17 simulator. A locally generated half-second MP4 was loaded through a page-owned blob URL in a synthetic DM Reel dialog without a permalink and with another video in the DOM. The selected video reached its end, its neighbor stayed paused, a swipe was canceled and removing the selected element signaled interruption. The search fixture revealed a matching profile link and withheld AI, hashtag and Reel links. The tab fixture verified removal of the surrounding Reel slot and the presence of two remaining slots. The signed Release update installed and launched on the physical iPhone 17. Live private Reel playback, actual search results and spacing in Instagram’s current mobile navigation still need owner verification.

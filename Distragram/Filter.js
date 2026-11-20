@@ -7,6 +7,7 @@
     try { path = decodeURIComponent(url.pathname); } catch { return {kind:'blocked'}; }
     if (/[\\%]/.test(path)) return {kind:'blocked'};
     const parts = path.split('/').filter(Boolean);
+    if (parts.join('/') === 'explore/search') return {kind:'social'};
     if (parts[0]?.toLowerCase() === 'explore') return {kind:'blocked'};
     const index = rules.reelWords.includes(parts[0]?.toLowerCase()) ? 0 : 1;
     if (!rules.reelWords.includes(parts[index]?.toLowerCase())) return {kind:'social'};
@@ -22,15 +23,81 @@
     } catch {}
     return {kind:'social'};
   };
+  // Keep the original WebKit media element attached. MediaSource blob URLs often
+  // cannot be replayed in a second document. A manual popover puts this video
+  // above Instagram's overlay, leaving the stream and its decoder in place.
+  let lockedVideo, lockedSource, interrupted = false;
+  const sourceOf = v => v.currentSrc || v.getAttribute('src') || v.querySelector('source')?.src;
+  const centered = scope => {
+    const candidates = [...scope.querySelectorAll('video')].filter(v => {
+      const r = v.getBoundingClientRect();
+      return r.width >= innerWidth * .5 && r.left <= innerWidth / 2 && r.right >= innerWidth / 2 &&
+        r.top <= innerHeight / 2 && r.bottom >= innerHeight / 2;
+    });
+    return candidates.length === 1 ? candidates[0] : null;
+  };
+  function verifyLock() {
+    if (!lockedVideo || interrupted) return;
+    if (!lockedVideo.isConnected || sourceOf(lockedVideo) !== lockedSource ||
+        !lockedVideo.matches(':popover-open')) {
+      interrupted = true;
+      lockedVideo.pause();
+      document.documentElement.setAttribute('data-so-interrupted','');
+      send('changed');
+    }
+  }
+  function lockVideo(video) {
+    if (lockedVideo || !video || !sourceOf(video) || typeof video.showPopover !== 'function') return false;
+    const style = document.createElement('style');
+    style.textContent = 'video[data-so-player]:popover-open{position:fixed!important;inset:0!important;margin:0!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;object-fit:contain!important;background:black!important;padding:0!important;border:0!important;touch-action:none!important}video[data-so-player]::backdrop{background:black!important}html[data-so-interrupted] body,html[data-so-interrupted] video{visibility:hidden!important}';
+    document.documentElement.append(style);
+    video.setAttribute('popover','manual');
+    video.setAttribute('data-so-player','');
+    try { video.showPopover(); } catch { return false; }
+    lockedVideo = video;
+    lockedSource = sourceOf(video);
+    video.controls = true;
+    video.loop = false;
+    video.playsInline = true;
+    document.querySelectorAll('video,audio').forEach(v => { if (v !== video) v.pause(); });
+    send('inline');
+    return true;
+  }
+  for (const type of ['touchmove','wheel','keydown']) {
+    window.addEventListener(type,e => {
+      if (!lockedVideo) return;
+      if (type === 'keydown' && !['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageDown','PageUp',' '].includes(e.key)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, {capture:true,passive:false});
+  }
+  for (const type of ['click','touchstart','touchend','pointerup','pointerdown','ended']) {
+    window.addEventListener(type,e => {
+      if (!lockedVideo) return;
+      e.stopImmediatePropagation();
+      if (e.target !== lockedVideo) e.preventDefault();
+    },true);
+  }
+  window.addEventListener('play',e => {
+    if (!lockedVideo) return;
+    verifyLock();
+    if (e.target !== lockedVideo || interrupted) e.target.pause?.();
+  },true);
+  new MutationObserver(() => {
+    verifyLock();
+    if (lockedVideo?.loop) lockedVideo.loop = false;
+  }).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['src','loop','popover']});
+  document.addEventListener('loadstart',verifyLock,true);
   if (typeof selectedCode === 'string') {
     // This WebView has no page interaction or accessibility until its private player is ready.
     // The native view cancels navigation to anything except this shortcode.
     let delivered = false, queued = false;
-    document.addEventListener('play', event => event.target.pause?.(), true);
+    document.addEventListener('play', event => { if (event.target !== lockedVideo) event.target.pause?.(); }, true);
     const bind = () => {
       queued = false;
       if (classify(location).code !== selectedCode) { send('unavailable'); return; }
-      if (delivered) return;
+      if (delivered || lockedVideo) return;
+      const current = centered(document);
+      if (current && lockVideo(current)) return;
       // Require a permalink on the media's own article, or matching Open Graph identity and video URL.
       // Never take the first video in a scrolling list.
       const meta = property => document.querySelector('meta[property="' + property + '"]')?.content;
@@ -86,12 +153,56 @@
   }, true);
   const css = document.createElement('style');
   css.textContent = '[data-so-hidden],a[href="/reels/"],a[href="/reels"],[data-so-covered] body{display:none!important}';
+  const isSearch = () => /^\/explore\/search\/?$/.test(location.pathname);
+  const profilePath = /^\/[a-zA-Z0-9._]{1,30}\/?$/;
+  const reserved = new Set(['explore','reels','reel','p','direct','accounts','stories','notifications','about','legal','developer','create','ai','meta_ai','search','challenge','directory','threads','web','tv']);
+  css.textContent += `
+    html[data-so-search] body * {visibility:hidden!important}
+    html[data-so-search] input[data-so-query],html[data-so-search] [data-so-account],html[data-so-search] [data-so-account] * {visibility:visible!important}
+    html[data-so-search] a:not([data-so-account]) {pointer-events:none!important}
+    html[data-so-search] a:has(video),html[data-so-search] a[href*="/reel/"],html[data-so-search] a[href*="/p/"],html[data-so-search] a[href^="/explore/tags/"] {display:none!important}
+    [data-so-waiting] {opacity:0!important}
+    [data-so-tabrow] {display:flex!important;justify-content:space-evenly!important;gap:0!important}
+    [data-so-tabrow] > [data-so-slot] {flex:1 1 0!important;min-width:0!important;display:flex!important;justify-content:center!important}
+    [data-so-tabrow] > [data-so-reel-slot] {display:none!important}
+  `;
+  function updateSearch() {
+    document.documentElement.toggleAttribute('data-so-search',isSearch());
+    if (!isSearch()) return;
+    const field = document.querySelector('input[type="search"],input[role="searchbox"],input[placeholder*="search" i],input[aria-label*="search" i],main input[type="text"]');
+    field?.setAttribute('data-so-query','');
+    for (const a of document.querySelectorAll('a[href]')) {
+      const u = new URL(a.href,location.href);
+      const account = field?.value.trim() && rules.hosts.includes(u.hostname) && profilePath.test(u.pathname) &&
+        !reserved.has(u.pathname.split('/')[1].toLowerCase()) && !a.querySelector('video') &&
+        !!a.textContent.trim();
+      a.toggleAttribute('data-so-account',!!account);
+    }
+  }
+  function alignTabs() {
+    for (const reel of document.querySelectorAll('a[href="/reels/"],a[href="/reels"]')) {
+      for (let slot = reel; slot.parentElement && slot.parentElement !== document.body; slot = slot.parentElement) {
+        const row = slot.parentElement;
+        if (!row.querySelector('a[href="/"]') || !row.querySelector('a[href="/explore/"],a[href="/explore"],a[href^="/direct/inbox"]')) continue;
+        const slots = [...row.children].filter(el => el.matches('a,button,[role=button]') || el.querySelector('a,button,[role=button]'));
+        if (slots.length >= 3 && slots.length <= 7 && slots.every(el => el.querySelectorAll('a').length <= 1)) {
+          row.setAttribute('data-so-tabrow','');
+          slots.forEach(el => { el.toggleAttribute('data-so-slot',el !== slot); el.toggleAttribute('data-so-reel-slot',el === slot); });
+        }
+        break;
+      }
+    }
+  }
+  document.addEventListener('input', () => { if (isSearch()) updateSearch(); },true);
+  const waiting = new WeakMap();
   let pending = false;
   function refresh() {
     pending = false;
     check();
     if (!document.documentElement || route().kind !== 'social') return;
     if (!css.isConnected) document.documentElement.append(css);
+    updateSearch();
+    alignTabs();
     const home = location.pathname === '/';
     for (const article of document.querySelectorAll('article')) {
       // An exact recommendation label in a header. Captions and message text are never inspected.
@@ -122,7 +233,22 @@
       const viewer = !!dialog.querySelector('video') && (reelLabel ||
         (!location.pathname.startsWith('/stories/') && (getComputedStyle(dialog).scrollSnapType.startsWith('y') ||
           (links.length && [...dialog.querySelectorAll('video')].some(v => v.getBoundingClientRect().height >= innerHeight * .7)))));
-      if (viewer && !dialog.hasAttribute('data-so-hidden')) {
+      if (viewer && !lockedVideo && !dialog.hasAttribute('data-so-hidden')) {
+        const current = centered(dialog);
+        if (current && lockVideo(current)) {
+          dialog.removeAttribute('data-so-waiting');
+          dialog.inert = false;
+          return;
+        }
+        if (!waiting.has(dialog)) {
+          waiting.set(dialog,performance.now());
+          dialog.setAttribute('data-so-waiting','');
+          dialog.inert = true;
+          setTimeout(schedule, 3200);
+        }
+        if (performance.now() - waiting.get(dialog) < 3000) continue;
+        dialog.removeAttribute('data-so-waiting');
+        dialog.inert = false;
         dialog.setAttribute('data-so-hidden','');
         dialog.querySelectorAll('video').forEach(v => v.pause());
         if (links.length && links.every(r => r.code === links[0].code)) send('overlayOpen', links[0].code);
@@ -134,10 +260,11 @@
     if (event.target.closest?.('[data-so-hidden]') || route().kind !== 'social') event.target.pause?.();
   }, true);
   function schedule() { if (!pending) { pending = true; requestAnimationFrame(refresh); } }
-  new MutationObserver(schedule).observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['href','aria-label','role']});
-  addEventListener('popstate', check);
+  new MutationObserver(schedule).observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['href','aria-label','role','src']});
+  document.addEventListener('loadedmetadata',schedule,true);
+  addEventListener('popstate', schedule);
   addEventListener('pageshow', schedule);
   // Native URL observation covers pushState/replaceState even without DOM mutations.
-  globalThis.socialOnlyCheck = check;
+  globalThis.socialOnlyCheck = () => { check(); schedule(); };
   schedule();
 })();

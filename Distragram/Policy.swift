@@ -13,7 +13,7 @@ struct Rules: Decodable {
         guard !path.contains("\\"), !path.contains("%") else { return .blocked }
         let parts = path.split(separator: "/").map(String.init)
         guard let first = parts.first else { return .social }
-        if first.lowercased() == "explore" { return .blocked }
+        if first.lowercased() == "explore" { return parts == ["explore", "search"] ? .social : .blocked }
         let index = reelWords.contains(first.lowercased()) ? 0 : 1
         if parts.indices.contains(index), reelWords.contains(parts[index].lowercased()) {
             if index == 1, parts.count == 2 { return .social } // Profile's Reel grid

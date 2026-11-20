@@ -7,7 +7,8 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     @Published private(set) var web: WKWebView?
     @Published private(set) var player: WKWebView?
     @Published var reel: Browser?
-    @Published var search = false
+    @Published var inlineReel = false
+    func searchAccounts() { go(URL(string: "https://www.instagram.com/explore/search/")!) }
     @Published var external: URL?
     @Published var notice: String?
     @Published var failure: String?
@@ -74,13 +75,13 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
         }
     }
 
-    func go(_ url: URL) { retryURL = url; retry() }
+    func go(_ url: URL) { inlineReel = false; retryURL = url; retry() }
 
     private func checkLocation() {
         guard let view = web, let url = view.url, let rules else { return }
         if let code {
             if rules.route(url) != .reel(code) { unavailable() }
-        } else if rules.route(url) != .social && rules.route(url) != .auth {
+        } else if rules.route(url) != .auth {
             view.evaluateJavaScript("globalThis.socialOnlyCheck?.()", in: nil, in: .defaultClient, completionHandler: nil)
         }
     }
@@ -147,7 +148,14 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
         case (nil, "open"): if let id = payload["code"] { openReel(id) }
         case (nil, "overlayOpen"):
             if let id = payload["code"] { restoreAfterOverlay = true; openReel(id) }
-        case (nil, "search"): search = true
+        case (nil, "search"): searchAccounts()
+        case (nil, "inline"): inlineReel = true
+        case (.some, "inline"):
+            guard let page = web?.url, rules?.route(page) == .reel(code!) else { return }
+            ready = true; loading = false; deadline?.cancel()
+        case (_, "changed"):
+            if code == nil { notice = "The selected Reel changed. Return to your original page to choose another." }
+            else { unavailable() }
         case (nil, "overlay"): notice = "This viewer doesn’t identify one Reel. Use its permalink or return to your conversation."
         case (.some, "media"):
             guard failure == nil, player == nil, let page = web?.url, rules?.route(page) == .reel(code!),
@@ -230,6 +238,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKScriptM
     }
 
     func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        inlineReel = false
         loading = true
         failure = nil
     }

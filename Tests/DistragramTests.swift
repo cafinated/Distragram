@@ -46,7 +46,7 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         }
         view.navigationDelegate = self
         loaded = expectation(description:"Local fixture loaded")
-        view.loadHTMLString("<meta name='viewport' content='width=device-width'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">" + html, baseURL:URL(string:origin + path)!)
+        view.loadHTMLString("<meta name='viewport' content='width=device-width'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; media-src blob:\">" + html, baseURL:URL(string:origin + path)!)
         await fulfillment(of:[loaded!],timeout:10)
         try await settle()
     }
@@ -78,6 +78,7 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
     }
     func testAmbiguousOverlay() async throws {
         try await fixture("<div role='dialog' aria-label='Reels' id='overlay'><video></video></div>",path:"/direct/t/fixture/")
+        try await Task.sleep(for: .milliseconds(3300))
         let hidden = try await js("overlay.hasAttribute('data-so-hidden')")
         XCTAssertEqual(hidden as? Bool,true)
         XCTAssertEqual(messages.last?["action"],"overlay")
@@ -94,6 +95,32 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         try await settle()
         XCTAssertEqual(stayed as? String,"/friend/")
         XCTAssertEqual(messages.compactMap{$0["code"]},["A"])
+    }
+    func testAccountResultsAndEqualTabSlots() async throws {
+        try await fixture("<input type=search><a id='person' href='/another.account/'>Another Account</a><a id='tag' href='/explore/tags/name/'>Name</a><a id='ai' href='/ai/'>AI</a><a id='tile' href='/reel/X/'>Clip</a>",path:"/explore/search/")
+        _ = try await js("let f=document.querySelector('input');f.value='an';f.dispatchEvent(new Event('input',{bubbles:true}));true")
+        let results = try await js("Array.from(document.querySelectorAll('[data-so-account]'),a=>a.id)")
+        XCTAssertEqual(results as? [String],["person"])
+        _ = try await js("history.replaceState({},'', '/');document.body.innerHTML='<nav><div><a href=/ >Home</a></div><div><a href=/reels/>Reels</a></div><div><a href=/explore/>Search</a></div></nav>';true")
+        try await settle()
+        let slots = try await js("document.querySelectorAll('[data-so-slot]').length===2 && getComputedStyle(document.querySelector('[data-so-reel-slot]')).display==='none'")
+        XCTAssertEqual(slots as? Bool,true)
+    }
+    func testDMBlobVideoPlaysAndStopsAtEnd() async throws {
+        try await fixture("<div role='dialog' aria-label='Reels'><video playsinline muted style='width:100vw;height:100vh'></video><video style='display:none'></video></div>",path:"/direct/t/fixture/")
+        let clip = try Data(contentsOf:XCTUnwrap(Bundle(for:Self.self).url(forResource:"fixture",withExtension:"mp4"))).base64EncodedString()
+        _ = try await js("const v=document.querySelector('video');v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob('"+clip+"'),c=>c.charCodeAt(0))],{type:'video/mp4'}));v.load();true")
+        try await settle()
+        XCTAssertEqual(messages.last?["action"],"inline")
+        _ = try await js("window.fixtureEnded=false;v.play().then(()=>{},()=>{});true")
+        try await Task.sleep(for:.seconds(2))
+        let stopped = try await js("v.ended && v.matches(':popover-open') && document.querySelectorAll('video')[1].paused")
+        XCTAssertEqual(stopped as? Bool,true)
+        let swipe = try await js("v.dispatchEvent(new Event('touchmove',{bubbles:true,cancelable:true}))")
+        XCTAssertEqual(swipe as? Bool,false)
+        _ = try await js("v.remove();true")
+        try await settle()
+        XCTAssertEqual(messages.last?["action"],"changed")
     }
     func testOrdinaryChatVideoStaysVisible() async throws {
         try await fixture("<div role='dialog' id='chat'><video></video><p>Video attachment</p></div>",path:"/direct/t/fixture/")

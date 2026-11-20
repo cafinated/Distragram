@@ -51,26 +51,29 @@ private struct Pane: View {
 private struct Root: View {
     @ObservedObject var browser: Browser
     @State private var clear = false
-    @State private var handle = ""
-    @State private var invalid = false
-
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button { if let web = browser.web, web.canGoBack { web.goBack() } else { browser.go(Browser.home) } } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Back")
-                Text("Distragram").font(.system(.headline, design: .rounded))
-                Spacer()
-                Button { browser.search = true } label: { Image(systemName: "magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("Find an account")
-                Menu {
-                    Button("Home", systemImage: "house") { browser.go(Browser.home) }
-                    Button("Messages", systemImage: "paperplane") { browser.go(URL(string:"https://www.instagram.com/direct/inbox/")!) }
-                    Button("Reload", systemImage: "arrow.clockwise") { browser.go(browser.web?.url ?? Browser.home) }
-                    Button("Clear login and site data", systemImage: "trash", role: .destructive) { clear = true }
-                } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }.accessibilityLabel("More")
-            }.padding(.horizontal, 6).background(.bar)
-            Pane(browser: browser)
-        }
+        Pane(browser: browser)
+            .overlay(alignment: .trailing) {
+                if browser.inlineReel {
+                    Button("Close") { browser.go(browser.web?.url ?? Browser.home) }
+                        .buttonStyle(.borderedProminent).padding(6)
+                } else {
+                    Menu {
+                        Button("Back", systemImage: "chevron.backward") {
+                            if let web = browser.web, web.canGoBack { web.goBack() } else { browser.go(Browser.home) }
+                        }
+                        Button("Search profiles", systemImage: "magnifyingglass") { browser.searchAccounts() }
+                        Button("Home", systemImage: "house") { browser.go(Browser.home) }
+                        Button("Messages", systemImage: "paperplane") { browser.go(URL(string:"https://www.instagram.com/direct/inbox/")!) }
+                        Button("Reload", systemImage: "arrow.clockwise") { browser.go(browser.web?.url ?? Browser.home) }
+                        Button("Clear login and site data", systemImage: "trash", role: .destructive) { clear = true }
+                    } label: {
+                        Image(systemName: "chevron.left").font(.caption.bold())
+                            .frame(width: 22, height: 40).background(.regularMaterial, in: Capsule())
+                            .frame(width: 44, height: 48, alignment: .trailing).contentShape(Rectangle())
+                    }.accessibilityLabel("Distragram menu")
+                }
+            }
         .sheet(isPresented: Binding(get: { browser.reel != nil }, set: { if !$0 { browser.closeReel() } })) {
             if let reel = browser.reel {
                 VStack(spacing: 0) {
@@ -78,19 +81,6 @@ private struct Root: View {
                     Pane(browser: reel)
                 }.presentationDragIndicator(.visible)
             }
-        }
-        .sheet(isPresented: $browser.search) {
-            NavigationStack {
-                Form {
-                    Section("Instagram username") {
-                        TextField("@username", text: $handle).textInputAutocapitalization(.never)
-                            .autocorrectionDisabled().onSubmit(openAccount).submitLabel(.go)
-                        if invalid { Text("Enter an Instagram username of up to 30 letters, numbers, periods or underscores.").foregroundStyle(.secondary) }
-                        Button("Open profile", action: openAccount)
-                    }
-                }.navigationTitle("Find an account").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { browser.search = false } }
-            }.presentationDetents([.medium])
         }
         .confirmationDialog("Clear your Distragram session?", isPresented: $clear) {
             Button("Clear login and site data", role: .destructive) { Task { await browser.clearSession() } }
@@ -103,13 +93,4 @@ private struct Root: View {
         } message: { Text(browser.notice ?? "") }
     }
 
-    private func openAccount() {
-        var name = handle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.hasPrefix("@") { name.removeFirst() }
-        guard name.range(of: "^[A-Za-z0-9_][A-Za-z0-9._]{0,29}$", options: .regularExpression) != nil,
-              ![".", ".."].contains(name) else { invalid = true; return }
-        browser.search = false
-        handle = ""; invalid = false
-        browser.go(URL(string: "https://www.instagram.com/")!.appendingPathComponent(name, isDirectory: true))
-    }
 }
