@@ -117,6 +117,8 @@ private struct Root: View {
     @ObservedObject var browser: Browser
     @ObservedObject var profiles: Profiles
     @State private var clear = false
+    @State private var draft: MediaDraftEditor.Destination?
+    @State private var storyPairingCode = ""
     @State private var showMenu = false
     @State private var showingProfiles = false
     @State private var label = ""
@@ -168,12 +170,12 @@ private struct Root: View {
                 Button("Clear this profile’s site data", systemImage: "trash", role: .destructive) { clear = true }
             }
             .confirmationDialog("Create", isPresented: $browser.chooseCreation, titleVisibility: .visible) {
-                Button("Post") { browser.showPostEditor = true }
-                Button("Story in Instagram") {
-                    UIApplication.shared.open(URL(string: "instagram://camera")!) { opened in
-                        if !opened { browser.notice = "Install Instagram to open its story camera." }
-                    }
-                }
+                Button("Edit post") { draft = .post }
+                Button("Edit story") { draft = .story }
+                Button("Post with Instagram web editor") { browser.showPostEditor = true }
+            }
+            .sheet(item: $draft) { destination in
+                MediaDraftEditor(destination: destination, store: browser.store, storyPairingCode: $storyPairingCode)
             }
             .sheet(isPresented: $browser.showPostEditor) {
                 PostEditor(store: browser.store)

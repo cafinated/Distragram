@@ -19,9 +19,20 @@ Connect and unlock the paired iPhone. In Finder, double-click **Renew Distragram
 
 ## Create a post or story
 
-On Home, tap **+** beside the heart or swipe right from the left edge to open **Create**. Choose **Post** to open Instagram’s web editor using the selected Distragram profile. Tap **Select from computer** to choose media on your iPhone. Instagram provides the preview and available editing tools. You control the final Share step.
+On Home, tap **+** beside the heart or swipe right from the left edge to open **Create**.
 
-Choose **Story in Instagram** to hand off to the official Instagram app for Story capture and editing. This requires Instagram to be installed and signed into the account you want to use. The edge menu also offers **Create post** and **Back**.
+- **Edit post** opens Distragram’s editor. For photos, crop or rotate, apply a look, adjust exposure and color, position and size text, or draw with a choice of ink colors and undo. For videos, choose an aspect ratio, set a trim range, and mix an audio file from Files with the original sound. Choose **Prepare post** to export, then **Continue to post**. In Instagram’s web editor, tap its media selection button to attach the edited file on iOS 18.4 or later. You control the final Share step. On older iOS versions, export the file and select it manually in the web editor.
+- **Edit story** uses the same local tools and starts photos and videos in a 9:16 crop. **Prepare story** enables saving or exporting the draft and publishing through the Mac companion. Instagram’s licensed music library and interactive stickers are outside this flow.
+- **Post with Instagram web editor** opens the existing composer using the selected Distragram profile.
+
+### Publish a Story with your Mac
+
+1. Put your iPhone and Mac on the same Wi-Fi. The Mac needs Python 3.11 or later and FFmpeg.
+2. On the Mac, double-click **Publish Distragram Stories.command**. Confirm your Mac’s Wi-Fi IPv4 address and sign in to Instagram in Terminal. The companion uses instagrapi’s unofficial mobile login and holds the Instagram session in memory while that window is open.
+3. On the iPhone, choose **Create → Edit story → Prepare story → Publish Story**. Allow local network access if prompted, paste the pairing code from Terminal, and tap **Connect to Mac**.
+4. Check the account shown on the iPhone, then confirm **Publish Story**. Keep the Mac window open until the app confirms publishing. If the connection drops after confirmation, check your Story before retrying.
+
+Treat the pairing code as private. It authorizes publishing to the account shown on the Mac and expires when you close the companion. The pairing code pins the Mac’s temporary TLS certificate. The iPhone sends the edited JPEG or MP4 and the pairing token to the paired Mac. The iPhone keeps the code in memory for the current Distragram profile view.
 
 ## Current limits
 

@@ -1,5 +1,6 @@
 import XCTest
 import WebKit
+import AVFoundation
 @testable import Distragram
 
 @MainActor
@@ -10,6 +11,76 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
     private let origin = "https://www.instagram.com"
     private func resource(_ name: String, _ ext: String) throws -> String {
         try String(contentsOf: XCTUnwrap(Bundle.main.url(forResource: name, withExtension: ext)), encoding: .utf8)
+    }
+
+    func testPhotoDraftRendersStoryCropAndRotation() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180), format: format).image { renderer in
+            UIColor.blue.setFill()
+            renderer.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
+        }
+        let story = try XCTUnwrap(PhotoEdits(crop: .story, text: "A story").render(source, maxSide: 160))
+        XCTAssertEqual(story.size, CGSize(width: 90, height: 160))
+        let rotated = try XCTUnwrap(PhotoEdits(turns: 1).render(source, maxSide: 500))
+        XCTAssertEqual(rotated.size, CGSize(width: 180, height: 320))
+        XCTAssertEqual(source.size, CGSize(width: 320, height: 180))
+    }
+
+    func testVideoDraftExportsRequestedRange() async throws {
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fixture", withExtension: "mp4"))
+        let video = try await DraftVideo(url: input)
+        let output = try await video.export(start: 0.25, end: 0.5, music: nil, musicStart: 0,
+                                            originalVolume: 0, musicVolume: 1)
+        defer { MediaDraftEditor.remove(output) }
+        let result = AVURLAsset(url: output)
+        let duration = try await result.load(.duration).seconds
+        let tracks = try await result.loadTracks(withMediaType: .video)
+        XCTAssertEqual(duration, video.duration / 4, accuracy: 0.1)
+        XCTAssertEqual(tracks.count, 1)
+    }
+
+    func testStoryVideoExportsPortraitFramingAndAudio() async throws {
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fixture", withExtension: "mp4"))
+        let video = try await DraftVideo(url: input)
+        let output = try await video.export(start: 0, end: 0.25, music: input, musicStart: 1,
+                                            originalVolume: 0, musicVolume: 0.5, crop: .story)
+        defer { MediaDraftEditor.remove(output) }
+        let result = AVURLAsset(url: output)
+        let tracks = try await result.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let size = try await track.load(.naturalSize)
+        let audioTracks = try await result.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(size, CGSize(width: 36, height: 64))
+        XCTAssertEqual(audioTracks.count, 1)
+    }
+
+    func testPhotoInkRendersAndCanBeRemoved() throws {
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { renderer in
+            UIColor.black.setFill()
+            renderer.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        var edits = PhotoEdits()
+        let baseline = try XCTUnwrap(edits.render(source, maxSide: 64)?.pngData())
+        edits.strokes.append(.init(ink: .white, points: [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.8)]))
+        let marked = try XCTUnwrap(edits.render(source, maxSide: 64)?.pngData())
+        XCTAssertNotEqual(marked, baseline)
+        edits.strokes.removeLast()
+        XCTAssertEqual(edits.render(source, maxSide: 64)?.pngData(), baseline)
+    }
+
+    func testStoryPairingAcceptsOnlyPrivateMacAddressesAndValidSecrets() throws {
+        func code(host: String, token: String = String(repeating: "x", count: 43)) throws -> String {
+            try JSONSerialization.data(withJSONObject: [
+                "host": host, "token": token, "pin": String(repeating: "a", count: 64)
+            ]).base64EncodedString()
+        }
+        XCTAssertEqual(StoryPairing.decode(try code(host: "192.168.1.7"))?.host, "192.168.1.7")
+        XCTAssertNotNil(StoryPairing.decode(try code(host: "172.31.0.20")))
+        for host in ["172.32.0.20", "127.0.0.1", "8.8.8.8", "192.168.1.7@other.example", "story.example"] {
+            XCTAssertNil(StoryPairing.decode(try code(host: host)))
+        }
+        XCTAssertNil(StoryPairing.decode(try code(host: "192.168.1.7", token: "short")))
     }
 
     func testRoutes() throws {

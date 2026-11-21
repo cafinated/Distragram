@@ -4,6 +4,7 @@ import WebKit
 // Keep the desktop composer in the selected account's session and preserve the mobile feed.
 struct PostEditor: View {
     let store: WKWebsiteDataStore
+    var preparedMedia: URL? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var phase = ComposerPhase.loading
     @State private var attempt = 0
@@ -11,7 +12,7 @@ struct PostEditor: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                ComposerWebView(store: store, phase: $phase)
+                ComposerWebView(store: store, preparedMedia: preparedMedia, phase: $phase)
                     .id(attempt)
                     .opacity(phase == .editing ? 1 : 0)
                     .allowsHitTesting(phase == .editing)
@@ -22,6 +23,12 @@ struct PostEditor: View {
                         Text("Instagram’s post editor did not open.")
                         Button("Try again") { phase = .loading; attempt += 1 }
                     }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if preparedMedia != nil && phase == .editing {
+                    Text("Use Instagram’s media selection button to attach the edited file.")
+                        .font(.footnote).padding(10)
                 }
             }
             .navigationTitle("New post").navigationBarTitleDisplayMode(.inline)
@@ -35,9 +42,10 @@ private enum ComposerPhase { case loading, editing, closed, failed }
 
 private struct ComposerWebView: UIViewRepresentable {
     let store: WKWebsiteDataStore
+    var preparedMedia: URL? = nil
     @Binding var phase: ComposerPhase
 
-    func makeCoordinator() -> Coordinator { Coordinator(phase: $phase) }
+    func makeCoordinator() -> Coordinator { Coordinator(phase: $phase, preparedMedia: preparedMedia) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -46,6 +54,7 @@ private struct ComposerWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         view.navigationDelegate = context.coordinator
+        if preparedMedia != nil { view.uiDelegate = context.coordinator }
         view.load(URLRequest(url: Browser.home))
         context.coordinator.observe(view)
         return view
@@ -57,10 +66,26 @@ private struct ComposerWebView: UIViewRepresentable {
         view.stopLoading()
     }
 
-    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let phase: Binding<ComposerPhase>
         var poll: Task<Void, Never>?
-        init(phase: Binding<ComposerPhase>) { self.phase = phase }
+        let preparedMedia: URL?
+        init(phase: Binding<ComposerPhase>, preparedMedia: URL?) {
+            self.phase = phase
+            self.preparedMedia = preparedMedia
+        }
+
+        @available(iOS 18.4, *)
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+            guard frame.isMainFrame, frame.securityOrigin.protocol == "https",
+                  frame.securityOrigin.host == "www.instagram.com", phase.wrappedValue == .editing,
+                  let preparedMedia, FileManager.default.isReadableFile(atPath: preparedMedia.path) else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler([preparedMedia])
+        }
 
         func observe(_ view: WKWebView) {
             poll = Task { [weak view] in

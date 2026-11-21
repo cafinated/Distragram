@@ -61,3 +61,9 @@ An additional simulator UI run tapped the top-right plus in a local reproduction
 The signed-in mobile website drew the top-right plus as a link labelled Home. A device probe confirmed the control’s position beside Notifications. The regression fixture exercises both that plus and the real bottom Home tab and verifies that they request different actions.
 
 A signed diagnostic build opened Instagram’s desktop Create control using the selected profile’s existing website data store on the paired iPhone. Instagram displayed its post editor. The check stopped before choosing media. The Story option hands off to the official Instagram app and requires it to be installed. The create gesture starts at the left edge of Home. Back is available in the Distragram edge menu.
+
+## Version 3.2.0 · build 10
+
+The Mac companion reuses instagrapi 3.2.19 for photo and video Stories. The iPhone confirms the companion's current Instagram username and checks its ephemeral TLS certificate against the pin in the pairing code. An operation ID prevents replaying the same draft while that companion instance is running.
+
+The offline companion suite exercises HTTPS upload, account matching, authorization, MIME validation, and duplicate requests. A separate check ran the production Swift networking client against the Mac companion with a synthetic payload and fake publisher. It validated a returned Story ID and rejection of the wrong certificate pin. Live Instagram sign-in and Story publication remain user acceptance checks. No real Instagram account was used for the 3.2.0 publishing tests.
