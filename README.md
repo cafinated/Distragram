@@ -19,7 +19,9 @@ Connect and unlock the paired iPhone. In Finder, double-click **Renew Distragram
 
 ## Create a post or story
 
-Use Instagram’s **+** or **Your story**, choose the post or story format that Instagram offers, and select media from Photo Library, Files or Camera. Allow camera or microphone access when you choose to record. Continue through Instagram’s own preview, available editing controls and Share step. Your account and the mobile web composer determine which tools appear. Native-only effects, music, templates and sticker catalogs are not implemented by Distragram.
+On Home, tap **+** beside the heart or swipe right from the left edge to open **Create**. Choose **Post** to open Instagram’s web editor using the selected Distragram profile. Tap **Select from computer** to choose media on your iPhone. Instagram provides the preview and available editing tools. You control the final Share step.
+
+Choose **Story in Instagram** to hand off to the official Instagram app for Story capture and editing. This requires Instagram to be installed and signed into the account you want to use. The edge menu also offers **Create post** and **Back**.
 
 ## Current limits
 

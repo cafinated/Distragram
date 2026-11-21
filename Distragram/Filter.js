@@ -155,6 +155,24 @@
     if (r.kind === 'reel') send('open', r.code);
     location.replace(lastSafe);
   };
+  // On the mobile Home header Instagram can draw a plus inside a 48pt
+  // Home link. Identify that specific slot beside Notifications. The bottom
+  // Home tab and the Instagram wordmark must retain their normal behavior.
+  const isHeaderPlus = control => {
+    if (location.pathname !== '/' || !control.querySelector('svg[aria-label="Home" i]')) return false;
+    const r = control.getBoundingClientRect();
+    if (!r.width || r.width > 64 || r.height > 64 || r.bottom <= 0 ||
+        r.top > 60 || r.left < innerWidth / 2) return false;
+    for (let row = control.parentElement; row && row !== document.body; row = row.parentElement) {
+      if (row.getBoundingClientRect().height > 100) break;
+      for (const icon of row.querySelectorAll('svg[aria-label*="notification" i],a[aria-label*="notification" i]')) {
+        const heart = icon.getBoundingClientRect();
+        if (heart.width && heart.left >= r.right - 2 && heart.left - r.right < 64 &&
+            Math.abs((heart.top + heart.bottom - r.top - r.bottom) / 2) < 16) return true;
+      }
+    }
+    return false;
+  };
   document.addEventListener('click', event => {
     const target = event.target;
     const a = target.closest?.('a[href]');
@@ -170,7 +188,7 @@
       if (isHome && (rootLink || homeButton)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        send('home');
+        send(rootLink && isHeaderPlus(control) ? 'createPost' : 'home');
         return;
       }
     }

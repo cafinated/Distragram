@@ -158,6 +158,7 @@ private struct Root: View {
                 Button("Back", systemImage: "chevron.backward") {
                     if let web = browser.web, web.canGoBack { web.goBack() } else { browser.go(Browser.home) }
                 }
+                Button("Create post", systemImage: "plus.square") { browser.showPostEditor = true }
                 Button("Switch profile", systemImage: "person.2") { showingProfiles = true }
                 Button("Search profiles", systemImage: "magnifyingglass") { browser.searchAccounts() }
                 Button("Home", systemImage: "house") { browser.go(Browser.home) }
@@ -165,6 +166,17 @@ private struct Root: View {
                 Button("Messages", systemImage: "paperplane") { browser.go(URL(string:"https://www.instagram.com/direct/inbox/")!) }
                 Button("Reload", systemImage: "arrow.clockwise") { browser.go(browser.web?.url ?? Browser.home) }
                 Button("Clear this profile’s site data", systemImage: "trash", role: .destructive) { clear = true }
+            }
+            .confirmationDialog("Create", isPresented: $browser.chooseCreation, titleVisibility: .visible) {
+                Button("Post") { browser.showPostEditor = true }
+                Button("Story in Instagram") {
+                    UIApplication.shared.open(URL(string: "instagram://camera")!) { opened in
+                        if !opened { browser.notice = "Install Instagram to open its story camera." }
+                    }
+                }
+            }
+            .sheet(isPresented: $browser.showPostEditor) {
+                PostEditor(store: browser.store)
             }
             .sheet(isPresented: $showingProfiles) {
                 NavigationStack {

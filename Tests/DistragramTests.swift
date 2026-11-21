@@ -141,7 +141,10 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         try await command("unmute")
         try await command("seek",13.5)
         try await command("toggle")
-        try await Task.sleep(for:.seconds(1))
+        for _ in 0..<30 {
+            if try await js("v.ended") as? Bool == true { break }
+            try await settle()
+        }
         let stopped = try await js("v.ended && v.matches(':popover-open') && document.querySelectorAll('video')[1].paused")
         XCTAssertEqual(stopped as? Bool,true)
         let swipe = try await js("v.dispatchEvent(new Event('touchmove',{bubbles:true,cancelable:true}))")
@@ -233,6 +236,17 @@ final class DistragramTests: XCTestCase, WKScriptMessageHandler, WKNavigationDel
         let open = try await js("location.pathname==='/' && !!document.querySelector('input[type=file]')")
         XCTAssertEqual(open as? Bool,true)
         XCTAssertFalse(messages.contains{$0["action"] == "home"})
+    }
+
+    func testMislabelledPlusBesideNotificationsUsesPostComposer() async throws {
+        try await fixture("""
+            <style>header,nav{position:fixed;right:0;height:48px;display:flex}header{top:0}nav{bottom:0}a{width:48px;height:48px}svg{width:24px;height:24px;margin:12px}</style>
+            <header><a id='plus' href='/' aria-label='Home'><svg aria-label='Home'></svg></a><a href='/accounts/activity/'><svg aria-label='Notifications'></svg></a></header>
+            <nav><a id='home' href='/' aria-label='Home'><svg aria-label='Home'></svg></a></nav>
+            """)
+        _ = try await js("plus.click();home.click();true")
+        try await settle()
+        XCTAssertEqual(messages.compactMap{$0["action"]},["createPost","home"])
     }
 
     func testHistoryOnlyHomeTransitionPreservesPageState() async throws {

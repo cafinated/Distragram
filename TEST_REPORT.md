@@ -55,3 +55,9 @@ A separate simulator UI test opened the real iOS Photo Library from a WebKit fil
 A synthetic header Create link pointing at / reproduced the reported refresh with the build 5 filter: the page’s click handler never opened its file input and Distragram requested Home. Build 6 requires a positively identified Home control and leaves history-only root transitions to Instagram. The same regression then passed. All 19 checked-in tests passed on the iPhone 17 simulator, including explicit Home taps across tabs. The paired iPhone received the signed in-place update. The particular signed-in Instagram layout still requires owner confirmation.
 
 An additional simulator UI run tapped the top-right plus in a local reproduction, opened Photo Library, selected a generated photo, confirmed Done, and verified the image was decoded into an editing canvas. No post or story was shared.
+
+## Version 3.0.2 · build 7
+
+The signed-in mobile website drew the top-right plus as a link labelled Home. A device probe confirmed the control’s position beside Notifications. The regression fixture exercises both that plus and the real bottom Home tab and verifies that they request different actions.
+
+A signed diagnostic build opened Instagram’s desktop Create control using the selected profile’s existing website data store on the paired iPhone. Instagram displayed its post editor. The check stopped before choosing media. The Story option hands off to the official Instagram app and requires it to be installed. The create gesture starts at the left edge of Home. Back is available in the Distragram edge menu.

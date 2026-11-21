@@ -8,8 +8,10 @@ struct Transport {
 }
 
 @MainActor
-final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
     static let home = URL(string: "https://www.instagram.com/")!
+    @Published var chooseCreation = false
+    @Published var showPostEditor = false
     static let following = URL(string: "https://www.instagram.com/?variant=following")!
     @Published private(set) var web: WKWebView?
     @Published private(set) var player: WKWebView?
@@ -93,13 +95,30 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             view.navigationDelegate = self
             view.uiDelegate = self
             view.allowsLinkPreview = false
-            view.allowsBackForwardNavigationGestures = code == nil
+            if code == nil {
+                let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(openCreationFromEdge))
+                edge.edges = .left
+                edge.delegate = self
+                view.addGestureRecognizer(edge)
+            }
             web = view
             observation = view.observe(\.url, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in self?.checkLocation() }
             }
             if navigate { retry() }
         } catch { failure = "The bundled filters could not be loaded. Rebuild Distragram."; loading = false }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let url = web?.url else { return false }
+        return !inlineReel && reel == nil && !loading && failure == nil &&
+            url.path == "/" && rules?.hosts.contains(url.host ?? "") == true
+    }
+
+    @objc private func openCreationFromEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        if gesture.state == .ended && gesture.translation(in: web).x >= 50 {
+            chooseCreation = true
+        }
     }
 
     func retry() {
@@ -208,6 +227,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         case (nil, "home"):
             if web?.url == Self.home { web?.reload() }
             else { go(Self.home) }
+        case (nil, "createPost"): chooseCreation = true
         case (nil, "search"): searchAccounts()
         case (nil, "inline"): inlineReel = true
         case (.some, "inline"):
