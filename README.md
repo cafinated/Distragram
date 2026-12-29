@@ -2,6 +2,13 @@
 
 Distragram is a personal iPhone client for Instagram Web. It keeps Instagram’s feed, profiles, stories and inbox in a persistent WebKit session. Its native controls follow the phone’s appearance and use a blue accent.
 
+- **One Reel at a time:** open a shared Reel, watch it, close it.
+- **Search without the discovery grid:** only the people you look for.
+- **Several profiles:** each keeps its own separate login.
+- **Create:** edit photos, videos and stories on the phone before you post.
+
+## Install
+
 Open **Distragram.xcodeproj** in Xcode. Choose the Distragram scheme and your iPhone. See [installation and weekly renewal](INSTALLATION.md). Requires iOS 17 or later. No package installation, backend, database or developer subscription is required.
 
 ## Weekly renewal on your Mac
