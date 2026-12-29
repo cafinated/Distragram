@@ -1,5 +1,19 @@
 # Distragram
 
+[![A friend's Reel is opened and played. Two swipes up load nothing. Closing it returns to the chat.](docs/preview.webp)](https://github.com/cafinated/cafinated/blob/main/films/distragram.mp4)
+
+[Watch the film](https://github.com/cafinated/cafinated/blob/main/films/distragram.mp4)
+
+<sub>The film shows the real app around a stand-in chat page with invented people, not Instagram itself.</sub>
+
+## Why it exists
+
+A friend sends you one Reel. You open it, and the player already has the next one lined up. Hiding a button or blocking a swipe doesn't fix that, because the player still decides what comes next.
+
+So Distragram locks the player to the Reel you opened. It plays that one, stops at the end, and closing it takes you back to the chat. The [research notes](RESEARCH.md) cover the other approaches I looked at.
+
+## What it is
+
 Distragram is a personal iPhone client for Instagram Web. It keeps Instagram’s feed, profiles, stories and inbox in a persistent WebKit session. Its native controls follow the phone’s appearance and use a blue accent.
 
 - **One Reel at a time:** open a shared Reel, watch it, close it.
